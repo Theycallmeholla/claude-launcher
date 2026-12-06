@@ -1,6 +1,6 @@
 # claude-launcher
 
-**Start and reopen Claude Code sessions on your computer from the Claude app on your phone, with the Desktop app closed and no shell access from the chat.**
+**Start and reopen Claude Code sessions on your computer from the Claude app on your phone, with the Desktop app closed, through a connector that can't run commands itself.**
 
 Ask Claude: *"start a Claude Code session in my-app"*. A few seconds later a fresh session is running on your computer and waiting for you under **Code** in the Claude app. Pick up a recent conversation the same way: *"what was I doing in my-app? resume the login fix one."*
 
@@ -20,7 +20,7 @@ Maybe not. Anthropic's own tools already cover a lot of this, so check them firs
 claude-launcher is for when you want:
 
 - **The Desktop app closed.** A small background service does the work.
-- **No shell access from the phone.** The chat can do seven fixed things inside folders you chose. It can't run commands on your computer. The Desktop route gives the phone session a full shell.
+- **A connector with no shell.** The chat that uses the connector can do seven fixed things inside folders you chose, and can't run commands on your computer itself. The sessions it starts are ordinary Claude Code sessions: once you type into one, it can run commands under that folder's Claude Code permission settings, exactly as if you had started it at your desk. (The Desktop route works the same way for its sessions.)
 - **To just ask.** Plain words in any Claude chat, without knowing which commands to run.
 
 It's a custom connector for Claude with seven tools:
@@ -85,7 +85,10 @@ sequenceDiagram
 
 ## Security model
 
-The connector can start processes on your computer, so it's locked down on purpose:
+The connector can start processes on your computer, so it's locked down on purpose. Two layers, with different rules:
+
+- **The connector** (what a Claude chat can call): seven fixed tools, no shell, no way to type into a session. Everything below is about this layer.
+- **The sessions it starts:** normal Claude Code sessions. When you type into one from the app, it runs commands and edits files under that folder's Claude Code [permission settings](https://code.claude.com/docs/en/permissions), the same as at your desk. The connector doesn't loosen or tighten them.
 
 - **Sessions start empty.** There is no way to send a first prompt. If a web page or email tricks Claude into calling `start_session` or `resume_session`, the result is an idle session waiting for you (tested: even a conversation cut off mid-answer comes back idle). One thing does run on start: the folder's own Claude Code setup, such as its hooks and MCP servers, exactly as if you had typed `claude` there. Only list folders whose project settings you trust.
 - **Folders are fenced.** Sessions only start inside the folders you list. Paths are checked after following symlinks, and `..` and hidden folders are refused, including a normal-looking symlink that points into a hidden folder.
@@ -131,6 +134,7 @@ With several `roots`, folder names are prefixed with the root's name (`work/api`
 | "Claude Code doesn't trust …" | Run `claude` once in that folder from a terminal and accept |
 | Session doesn't show in the app | Turn on Remote Control for all sessions in `/config` |
 | New tools don't show in Claude | Disconnect and reconnect the connector |
+| Right passphrase refused just after setup | A new passphrase can take a minute to reach Cloudflare. Wait, then sign in again |
 | Sign-in says too many tries | Wait 15 minutes (it counts every try from your network) |
 | "Too many requests" while adding the connector | Sign-up and the sign-in page have daily caps that protect your free Cloudflare allowance. Someone hammering your Worker's URL can use them up; wait up to a day, or redeploy under a new Worker name |
 
