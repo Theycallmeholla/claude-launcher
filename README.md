@@ -122,6 +122,7 @@ With several `roots`, folder names are prefixed with the root's name (`work/api`
 | Session doesn't show in the app | Turn on Remote Control for all sessions in `/config` |
 | New tools don't show in Claude | Disconnect and reconnect the connector |
 | Sign-in says too many tries | Wait 15 minutes (it counts every try from your network) |
+| "Too many requests" while adding the connector | Sign-up and the sign-in page have daily caps that protect your free Cloudflare allowance. Someone hammering your Worker's URL can use them up; wait up to a day, or redeploy under a new Worker name |
 
 ## Revoke access
 

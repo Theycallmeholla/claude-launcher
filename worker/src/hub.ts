@@ -62,7 +62,7 @@ export class Hub extends DurableObject {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error("The computer didn't answer in time."));
+        reject(new Error("The computer didn't answer in time. If you were starting a session, it may still appear; check list_sessions before trying again."));
       }, CALL_TIMEOUT_MS);
       this.pending.set(id, { resolve, reject, timer });
       try {
@@ -120,6 +120,9 @@ export class Hub extends DurableObject {
     const now = Date.now();
     const k = `rl:${key}`;
     const r = await this.ctx.storage.get<{ n: number; until: number }>(k);
+    // Already over the limit: refuse without writing, so a flood can't use up
+    // the free plan's daily Durable Object writes either.
+    if (r && r.until > now && r.n >= limit) return false;
     const rec = r && r.until > now ? { n: r.n + 1, until: r.until } : { n: 1, until: now + windowMs };
     await this.ctx.storage.put(k, rec);
     if (Math.random() < 0.05) await this.sweep(now);

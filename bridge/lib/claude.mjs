@@ -68,7 +68,9 @@ export class Claude {
 
   // Starts `claude --bg` and returns the 8-character background id.
   async background(args, cwd) {
-    const r = await this.run(["--bg", ...args], { cwd, timeout: 90000 });
+    // 60 s keeps the whole start (agents check + this + status report) under
+    // the Worker's 100 s wait in all but the slowest case.
+    const r = await this.run(["--bg", ...args], { cwd, timeout: 60000 });
     const m = /backgrounded\s+\S+\s+([0-9a-f]{8})/.exec(r.stdout);
     if (r.code === 0 && m) return { id: m[1], note: /copy/i.test(r.stdout) ? firstLine(r.stdout) : null };
     const text = `${r.stderr}\n${r.stdout}`;
