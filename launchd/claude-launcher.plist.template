@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>{{LABEL}}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{NODE}}</string>
+    <string>{{BRIDGE}}</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- claude needs these to find its login in the keychain; without them
+         `claude --bg` hangs silently when started by launchd -->
+    <key>HOME</key><string>{{HOME}}</string>
+    <key>USER</key><string>{{USER}}</string>
+    <key>LOGNAME</key><string>{{USER}}</string>
+    <key>SHELL</key><string>{{SHELL}}</string>
+    <key>PATH</key><string>{{PATH}}</string>
+    <key>CLAUDE_LAUNCHER_CONFIG</key><string>{{CONFIG}}</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>15</integer>
+  <key>StandardOutPath</key><string>{{LOG}}</string>
+  <key>StandardErrorPath</key><string>{{LOG}}</string>
+</dict>
+</plist>

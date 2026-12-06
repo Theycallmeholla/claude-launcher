@@ -1,0 +1,21 @@
+{
+  // scripts/setup.mjs copies this to wrangler.local.jsonc (gitignored) and
+  // fills in the {{...}} values. Deploy with: npx wrangler deploy -c wrangler.local.jsonc
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "{{WORKER_NAME}}",
+  "account_id": "{{ACCOUNT_ID}}",
+  "main": "src/server.ts",
+  "compatibility_date": "2026-06-11",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "vars": {
+    // The URL Claude connects to. Every OAuth token is bound to it.
+    "MCP_RESOURCE": "{{MCP_RESOURCE}}"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "HUB", "class_name": "Hub" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "{{KV_ID}}" }]
+  // Secrets (set by setup): BRIDGE_SECRET, LOGIN_PASSPHRASE_SHA256
+}

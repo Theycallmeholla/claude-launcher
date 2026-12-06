@@ -1,0 +1,21 @@
+{
+  "name": "claude-launcher",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Start and resume Claude Code sessions on your computer from the Claude app on your phone.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "test": "node --test bridge/test/*.test.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "service": "node scripts/service.mjs"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/theycallmeholla/claude-launcher"
+  }
+}
