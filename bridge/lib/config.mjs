@@ -9,6 +9,8 @@ export const CONFIG_FILE = process.env.CLAUDE_LAUNCHER_CONFIG || path.join(CONFI
 export function loadConfig(file = CONFIG_FILE) {
   let raw;
   try {
+    // The file holds the bridge secret: keep it readable by you only.
+    if (fs.statSync(file).mode & 0o077) fs.chmodSync(file, 0o600);
     raw = JSON.parse(fs.readFileSync(file, "utf8"));
   } catch (e) {
     throw new Error(`Can't read ${file}: ${e.message}. Run: node scripts/setup.mjs`);
@@ -17,7 +19,7 @@ export function loadConfig(file = CONFIG_FILE) {
     workerUrl: String(raw.workerUrl || "").replace(/\/+$/, ""),
     bridgeSecret: String(raw.bridgeSecret || ""),
     roots: (Array.isArray(raw.roots) ? raw.roots : [raw.roots]).filter(Boolean).map(String),
-    maxLive: Number(raw.maxLive ?? 8),
+    maxLive: Number.isInteger(raw.maxLive) && raw.maxLive >= 1 && raw.maxLive <= 50 ? raw.maxLive : 8,
     showFirstPrompt: raw.showFirstPrompt !== false,
     claudeBin: raw.claudeBin || "",
     claudeHome: raw.claudeHome || path.join(os.homedir(), ".claude"),

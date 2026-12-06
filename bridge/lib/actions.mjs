@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resolveFolder, listFolders, displayName, isInside } from "./folders.mjs";
+import { resolveFolder, listFolders, displayName, isInside, hiddenInside } from "./folders.mjs";
 import { recentSessions, findSession } from "./transcripts.mjs";
 
 const NOT_TRUSTED = (name) =>
@@ -29,6 +29,15 @@ export function makeActions({ cfg, claude, log = () => {} }) {
   const name = (real) => displayName(cfg.roots, real);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // Actions that read and write the state file run one at a time, so a
+  // list_sessions can't overwrite a start that happened while it waited.
+  let queue = Promise.resolve();
+  const serial = (fn) => (...args) => {
+    const run = queue.then(() => fn(...args));
+    queue = run.catch(() => {});
+    return run;
+  };
+
   let lastStart = 0;
   async function guardStart() {
     if (Date.now() - lastStart < 5000) throw new Error("A session was started a moment ago. Wait a few seconds and try again.");
@@ -51,11 +60,11 @@ export function makeActions({ cfg, claude, log = () => {} }) {
 
   const cleanName = (n, fallback) => {
     const s = String(n ?? "").trim();
-    if (s && /^[A-Za-z0-9 _.-]{1,60}$/.test(s)) return s;
+    if (s && /^[A-Za-z0-9_][A-Za-z0-9 _.-]{0,59}$/.test(s)) return s;
     return fallback;
   };
 
-  return {
+  const actions = {
     async status() {
       const [version, auth, agents] = await Promise.all([claude.version(), claude.auth(), claude.agents().catch(() => [])]);
       const ours = new Set(readState().sessions.map((s) => s.id));
@@ -90,10 +99,10 @@ export function makeActions({ cfg, claude, log = () => {} }) {
       return {
         sessions: list.map((s) => ({
           sessionId: s.sessionId,
-          folder: name(s.cwd) ?? s.cwd,
-          title: s.title,
+          folder: name(s.cwd),
+          title: clip(s.title, 120),
           firstPrompt: cfg.showFirstPrompt && s.firstPrompt ? truncate(s.firstPrompt, 140) : undefined,
-          branch: s.branch,
+          branch: clip(s.branch, 100),
           updatedAt: s.updatedAt,
           runningNow: running.has(s.sessionId),
         })),
@@ -123,9 +132,11 @@ export function makeActions({ cfg, claude, log = () => {} }) {
       try {
         real = fs.realpathSync(s.cwd);
       } catch {
-        throw new Error(`That session's folder (${s.cwd}) no longer exists.`);
+        throw new Error("That session's folder no longer exists.");
       }
-      if (!cfg.roots.some((r) => isInside(r, real))) throw new Error("That session's folder is outside the allowed folders.");
+      const root = cfg.roots.find((r) => isInside(r, real));
+      if (!root) throw new Error("That session's folder is outside the allowed folders.");
+      if (hiddenInside(root, real)) throw new Error("That session ran in a hidden folder, so it can't be resumed from here.");
       await guardStart();
       let r;
       try {
@@ -149,7 +160,10 @@ export function makeActions({ cfg, claude, log = () => {} }) {
       const others = agents.filter((a) => a.kind === "background" && !live.some((s) => s.id === a.id));
       return {
         startedFromPhone: live.map((s) => ({ ...s, status: byId.get(s.id).status })),
-        otherBackgroundSessions: others.map((a) => ({ id: a.id, name: a.name ?? null, folder: name(a.cwd) ?? "(outside allowed folders)", status: a.status })),
+        otherBackgroundSessions: others
+          .filter((a) => name(a.cwd) !== null)
+          .map((a) => ({ id: a.id, name: clip(a.name, 80), folder: name(a.cwd), status: a.status })),
+        outsideAllowedFolders: others.filter((a) => name(a.cwd) === null).length,
       };
     },
 
@@ -159,12 +173,19 @@ export function makeActions({ cfg, claude, log = () => {} }) {
       const state = readState();
       if (!state.sessions.some((s) => s.id === sid)) throw new Error("That session wasn't started from the phone, so this connector won't stop it.");
       const r = await claude.run(["stop", sid], { timeout: 30000 });
-      if (r.code !== 0) throw new Error(`claude stop failed: ${(r.stderr || r.stdout).trim().slice(-200)}`);
+      if (r.code !== 0) {
+        log("claude stop failed:", (r.stderr || r.stdout).trim().slice(-300));
+        throw new Error("Couldn't stop that session. The computer's service log has the details.");
+      }
       writeState({ sessions: state.sessions.filter((s) => s.id !== sid) });
       log("stopped", sid);
       return { stopped: sid, note: "The conversation is kept; recent_sessions lists it and resume_session reopens it." };
     },
   };
+  for (const k of ["start", "resume", "sessions", "stop"]) actions[k] = serial(actions[k]);
+  return actions;
 }
+
+const clip = (s, n) => (s == null ? null : String(s).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, n));
 
 const truncate = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s).replace(/\s+/g, " ");

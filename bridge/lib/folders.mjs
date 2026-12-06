@@ -26,6 +26,7 @@ export function resolveFolder(roots, folder) {
       continue;
     }
     if (!isInside(root, real)) throw new Error("That folder is outside the allowed folders.");
+    if (hiddenInside(root, real)) throw new Error("Hidden folders and '..' are not allowed.");
     if (!fs.statSync(real).isDirectory()) throw new Error(`"${raw}" is not a folder.`);
     return { root, real };
   }
@@ -34,6 +35,10 @@ export function resolveFolder(roots, folder) {
 
 export const isInside = (root, p) => p === root || p.startsWith(root + path.sep);
 
+// True when the resolved path goes through a hidden folder below the root
+// (catches a visible symlink that points at ".secret").
+export const hiddenInside = (root, real) => path.relative(root, real).split(path.sep).some((s) => s.startsWith("."));
+
 export function displayName(roots, real) {
   const root = roots.find((r) => isInside(r, real));
   if (!root) return null;
@@ -41,11 +46,17 @@ export function displayName(roots, real) {
   return roots.length > 1 ? path.join(path.basename(root), rel === "." ? "" : rel) || path.basename(root) : rel;
 }
 
+// Reads .git/HEAD only if it is a small regular file (not a FIFO or a symlink
+// to something endless), and returns a branch name made of safe characters.
 export function gitBranch(dir) {
   try {
-    const head = fs.readFileSync(path.join(dir, ".git", "HEAD"), "utf8").trim();
-    const m = /^ref: refs\/heads\/(.+)$/.exec(head);
-    return m ? m[1] : head.slice(0, 7); // detached HEAD: short hash
+    const file = path.join(dir, ".git", "HEAD");
+    const st = fs.lstatSync(file);
+    if (!st.isFile() || st.size > 512) return null;
+    const head = fs.readFileSync(file, "utf8").trim();
+    const m = /^ref: refs\/heads\/([A-Za-z0-9._\/-]{1,100})$/.exec(head);
+    if (m) return m[1];
+    return /^[0-9a-f]{40,64}$/.test(head) ? head.slice(0, 7) : null; // detached HEAD: short hash
   } catch {
     return null;
   }

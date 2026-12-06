@@ -86,7 +86,7 @@ function connect() {
     let msg;
     try { msg = JSON.parse(text); } catch { return; }
     const { id, op, args } = msg ?? {};
-    if (!id || !OPS[op]) return void send({ id, ok: false, error: `unknown op ${op}` });
+    if (!id || !Object.hasOwn(OPS, op)) return void send({ id, ok: false, error: `unknown op ${op}` });
     try {
       send({ id, ok: true, result: await OPS[op](args ?? {}) });
     } catch (e) {
@@ -98,7 +98,7 @@ function connect() {
 
   ws.addEventListener("close", (ev) => {
     if (ev.code === REPLACED) {
-      log("another bridge connected to this Worker; this one is stepping aside");
+      log("another bridge connected to this Worker; this one is stopping and will stay stopped (restart the service to take over again)");
       process.exit(0);
     }
     finish(`close ${ev.code}${ev.reason ? " " + ev.reason : ""}`);

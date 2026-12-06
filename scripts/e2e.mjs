@@ -44,6 +44,13 @@ check("bridge connect with a wrong secret is refused", !opened);
 r = await fetch(`${BASE}/oauth/register`, {
   method: "POST",
   headers: { "content-type": "application/json" },
+  body: JSON.stringify({ client_name: "Claude", redirect_uris: ["https://attacker.example/cb"], token_endpoint_auth_method: "none" }),
+});
+check("registration with a non-Claude redirect is refused", r.status === 403 || r.status === 400, `(${r.status})`);
+
+r = await fetch(`${BASE}/oauth/register`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
   body: JSON.stringify({ client_name: "e2e", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }),
 });
 const client = await r.json();

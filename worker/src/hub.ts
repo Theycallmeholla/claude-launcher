@@ -113,24 +113,22 @@ export class Hub extends DurableObject {
     await this.webSocketClose(ws, 1011, "error");
   }
 
-  // ---- sign-in attempt limits: per IP, plus a looser global cap ----
-  async loginAllowed(ip: string): Promise<boolean> {
+  // ---- rate limits (sign-in, sign-up, consent page) ----
+  // One call checks and counts. Durable Object input gates keep the get/put
+  // pair atomic, so parallel requests can't all slip past the check.
+  async hit(key: string, limit: number, windowMs: number): Promise<boolean> {
     const now = Date.now();
-    const ipRec = await this.ctx.storage.get<{ n: number; until: number }>(`fail:${ip}`);
-    const all = await this.ctx.storage.get<{ n: number; until: number }>("fail:*");
-    if (ipRec && ipRec.until > now && ipRec.n >= 5) return false;
-    if (all && all.until > now && all.n >= 30) return false;
-    return true;
+    const k = `rl:${key}`;
+    const r = await this.ctx.storage.get<{ n: number; until: number }>(k);
+    const rec = r && r.until > now ? { n: r.n + 1, until: r.until } : { n: 1, until: now + windowMs };
+    await this.ctx.storage.put(k, rec);
+    if (Math.random() < 0.05) await this.sweep(now);
+    return rec.n <= limit;
   }
 
-  async loginFailed(ip: string): Promise<void> {
-    const now = Date.now();
-    const bump = async (key: string, windowMs: number) => {
-      const r = await this.ctx.storage.get<{ n: number; until: number }>(key);
-      const rec = r && r.until > now ? { n: r.n + 1, until: r.until } : { n: 1, until: now + windowMs };
-      await this.ctx.storage.put(key, rec);
-    };
-    await bump(`fail:${ip}`, 15 * 60_000);
-    await bump("fail:*", 60 * 60_000);
+  private async sweep(now: number) {
+    const all = await this.ctx.storage.list<{ n: number; until: number }>({ prefix: "rl:", limit: 500 });
+    const stale = [...all].filter(([, v]) => v.until <= now).map(([k]) => k);
+    if (stale.length) await this.ctx.storage.delete(stale);
   }
 }

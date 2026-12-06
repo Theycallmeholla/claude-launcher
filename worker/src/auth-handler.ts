@@ -85,13 +85,14 @@ async function authorize(req: Request, env: AuthEnv): Promise<Response> {
     return new Response(null, { status: 302, headers: denied.headers });
   }
 
+  // Every attempt counts (right or wrong), checked and counted in one atomic
+  // step: 10 per IP per 15 minutes. There is no account-wide cap, so a stranger
+  // can't lock the owner out; with a ~120-bit passphrase, guessing is hopeless anyway.
   const ip = req.headers.get("CF-Connecting-IP") ?? "unknown";
-  const limiter = hub(env);
-  if (!(await limiter.loginAllowed(ip))) return text("Too many wrong passphrases. Try again later.", 429);
+  if (!(await hub(env).hit(`login:${ip}`, 10, 15 * 60_000))) return text("Too many tries. Wait 15 minutes and try again.", 429);
 
   const passphrase = String(form.get("passphrase") ?? "");
   if (!(await sameSecret(passphrase, env.LOGIN_PASSPHRASE_SHA256))) {
-    await limiter.loginFailed(ip);
     return text("Wrong passphrase. Go back and try again.", 401);
   }
 

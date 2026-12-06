@@ -51,7 +51,9 @@ function userText(o) {
 }
 
 export function summarize(file, { head = 64 * 1024, tail = 256 * 1024 } = {}) {
-  const st = fs.statSync(file);
+  // lstat + isFile: never open a FIFO, device or symlink planted in place of a transcript.
+  const st = fs.lstatSync(file);
+  if (!st.isFile()) throw new Error("not a regular file");
   const fd = fs.openSync(file, "r");
   let first, last;
   try {
@@ -107,13 +109,16 @@ export function recentSessions({ claudeHome, roots, onlyDir = null, limit = 10, 
       if (!n.endsWith(".jsonl") || !UUID.test(n.slice(0, -6))) continue;
       const f = path.join(dir, n);
       try {
-        files.push([f, fs.statSync(f).mtimeMs]);
+        const st = fs.lstatSync(f);
+        if (st.isFile()) files.push([f, st.mtimeMs]);
       } catch {}
     }
   }
   files.sort((a, b) => b[1] - a[1]);
   const out = [];
-  for (const [f] of files) {
+  // Read at most this many files, so a folder full of unrelated transcripts
+  // can't make one call run for minutes.
+  for (const [f] of files.slice(0, Math.max(50, limit * 8))) {
     if (out.length >= limit) break;
     let s;
     try {
@@ -132,8 +137,12 @@ export function findSession({ claudeHome, roots, sessionId, isInside }) {
   if (!UUID.test(sessionId)) throw new Error("Give the full session id from recent_sessions.");
   for (const dir of candidateDirs(claudeHome, roots, null)) {
     const f = path.join(dir, `${sessionId}.jsonl`);
-    if (!fs.existsSync(f)) continue;
-    const s = summarize(f);
+    let s;
+    try {
+      s = summarize(f);
+    } catch {
+      continue;
+    }
     if (s.cwd && roots.some((r) => isInside(r, s.cwd))) return s;
   }
   throw new Error("No saved session with that id in the allowed folders.");

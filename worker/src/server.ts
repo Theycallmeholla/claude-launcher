@@ -14,7 +14,15 @@ export interface Env {
   MCP_RESOURCE: string;
   BRIDGE_SECRET: string; // shared with the computer's bridge
   LOGIN_PASSPHRASE_SHA256: string; // hex SHA-256 of the sign-in passphrase
+  ALLOWED_REDIRECT_URIS?: string; // comma-separated; defaults to Claude's own callback
 }
+
+// Only Claude may register as a client. This stops strangers from filling KV
+// with registrations and from phishing the passphrase through a look-alike app
+// that redirects somewhere else.
+const CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback";
+const allowedRedirects = (e: Env) =>
+  (e.ALLOWED_REDIRECT_URIS || CLAUDE_CALLBACK).split(",").map((s) => s.trim()).filter(Boolean);
 
 async function call(op: string, args: Record<string, unknown> = {}) {
   try {
@@ -131,15 +139,41 @@ const oauthProvider = new OAuthProvider<Env>({
     },
   },
   scopesSupported: ["mcp", "offline_access"],
+  clientRegistrationCallback({ clientMetadata }) {
+    const uris = clientMetadata.redirect_uris;
+    const allowed = allowedRedirects(env as unknown as Env);
+    if (!Array.isArray(uris) || uris.length === 0 || !uris.every((u) => typeof u === "string" && allowed.includes(u))) {
+      return { code: "invalid_redirect_uri", description: "Only Claude can connect to this server.", status: 403 };
+    }
+  },
   resourceMetadata: { resource: (env as unknown as Env).MCP_RESOURCE },
 });
 
+// Every sign-up and every consent page writes to KV, which has a daily cap on
+// Cloudflare's free plan shared by the whole account. Cap both, per IP and overall.
+const LIMITS: Record<string, [perIp: number, perIpWindowMs: number, overall: number, overallWindowMs: number]> = {
+  "POST /oauth/register": [10, 3_600_000, 50, 86_400_000],
+  "GET /authorize": [30, 3_600_000, 300, 86_400_000],
+};
+async function limited(request: Request, env: Env): Promise<Response | null> {
+  const path = new URL(request.url).pathname;
+  const rule = LIMITS[`${request.method} ${path}`];
+  if (!rule) return null;
+  const [perIp, ipWin, overall, allWin] = rule;
+  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  const h = hub(env);
+  if ((await h.hit(`${path}:${ip}`, perIp, ipWin)) && (await h.hit(`${path}:*`, overall, allWin))) return null;
+  return new Response("Too many requests. Try again later.", { status: 429, headers: { "Retry-After": "3600" } });
+}
+
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const origin = new URL(request.url).origin;
     if (origin !== new URL(env.MCP_RESOURCE).origin) {
       return new Response(`MCP_RESOURCE is ${env.MCP_RESOURCE} but this Worker is served from ${origin}.`, { status: 500 });
     }
+    const blocked = await limited(request, env);
+    if (blocked) return blocked;
     return oauthProvider.fetch(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;

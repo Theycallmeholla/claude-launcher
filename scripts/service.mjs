@@ -60,7 +60,7 @@ export function status() {
 export const logFile = LOG;
 export const label = LABEL;
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const cmd = process.argv[2];
   try {
     if (cmd === "install") install();

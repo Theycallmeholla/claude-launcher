@@ -139,6 +139,8 @@ if (!cfg.roots?.length) {
 }
 cfg.maxLive ??= 8;
 fs.writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2), { mode: 0o600 });
+fs.chmodSync(CONFIG_DIR, 0o700); // mode on write only applies to new files and folders
+fs.chmodSync(CONFIG_FILE, 0o600);
 
 let passphrase = fs.existsSync(PASS_FILE) ? fs.readFileSync(PASS_FILE, "utf8").trim() : "";
 const freshPass = !passphrase;
@@ -147,6 +149,7 @@ if (freshPass) {
   passphrase = Array.from(randomBytes(24), (b) => alphabet[b % 32]).join("").replace(/(.{4})(?!$)/g, "$1-");
   fs.writeFileSync(PASS_FILE, passphrase + "\n", { mode: 0o600 });
 }
+fs.chmodSync(PASS_FILE, 0o600);
 const putSecret = (name, value) => {
   const r = wrangler(["secret", "put", name, "-c", LOCAL], { input: value });
   if (r.code !== 0) die(`Couldn't set ${name}:\n${r.out}${r.err}`);
