@@ -6,6 +6,8 @@ Ask Claude: *"start a Claude Code session in my-app"*. A few seconds later a fre
 
 No tunnel, no domain, no open ports, no VPN. Your computer makes one outgoing connection to a tiny Cloudflare Worker that runs free on your own account.
 
+![Asking Claude what I was working on, then resuming that session](docs/demo.gif)
+
 > Not affiliated with or endorsed by Anthropic. It drives the official `claude` CLI and its documented Remote Control feature.
 
 ## Why
@@ -26,7 +28,13 @@ claude-launcher fills that gap. It's a custom connector for Claude with seven to
 
 ## Quick start
 
-You need: macOS, Node 22+, Claude Code signed in with a Claude subscription, and a free Cloudflare account.
+You need:
+
+- **A Mac** that is on and awake when you want to start a session. While it sleeps, the tools answer "can't reach the computer".
+- **Node 22 or newer.**
+- **Claude Code**, signed in with a **Pro, Max, Ultra, Team or Enterprise** plan. Remote Control doesn't work with API keys. On Team and Enterprise, an Owner has to turn Remote Control on in the Claude Code admin settings first.
+- **A free Cloudflare account** (the Worker runs on the free plan).
+- **The Claude app** on your phone, signed in to the same account.
 
 ```sh
 git clone https://github.com/theycallmeholla/claude-launcher && cd claude-launcher
@@ -70,11 +78,12 @@ sequenceDiagram
 
 The connector can start processes on your computer, so it's locked down on purpose:
 
-- **Sessions start empty.** There is no way to send a first prompt. If a web page or email tricks Claude into calling `start_session`, the worst it can do is open an idle session. Resumed sessions also wait for your next message.
-- **Folders are fenced.** Sessions only start inside the folders you list. Paths are resolved after following symlinks, and `..` and hidden folders are refused.
+- **Sessions start empty.** There is no way to send a first prompt. If a web page or email tricks Claude into calling `start_session` or `resume_session`, the result is an idle session waiting for you (tested: even a conversation cut off mid-answer comes back idle). One thing does run on start: the folder's own Claude Code setup, such as its hooks and MCP servers, exactly as if you had typed `claude` there. Only list folders whose project settings you trust.
+- **Folders are fenced.** Sessions only start inside the folders you list. Paths are checked after following symlinks, and `..` and hidden folders are refused, including a normal-looking symlink that points into a hidden folder.
 - **Claude Code's own trust prompt still applies.** A folder Claude Code hasn't trusted is refused, and the connector tells you to trust it from a terminal. It never trusts folders for you.
-- **Sign-in:** OAuth with PKCE. The Worker stores only a SHA-256 hash of the passphrase, compares it in constant time, and rate-limits tries per IP (5 per 15 minutes) plus a global limit. The plain passphrase stays on your computer in `passphrase.txt` (mode 0600) so you can read it when adding the connector.
-- **Bridge secret:** 256-bit, sent only in the WebSocket header, compared in constant time. It's stripped from the environment `claude` runs with, so sessions can't read it.
+- **Only Claude can sign in.** Client registration accepts only Claude's own callback address (`https://claude.ai/api/mcp/auth_callback`), so a look-alike app can't collect your passphrase. Set `ALLOWED_REDIRECT_URIS` on the Worker to allow others.
+- **Sign-in:** OAuth with PKCE. The Worker stores only a SHA-256 hash of the passphrase, compares it in constant time, and allows 10 tries per IP per 15 minutes. Sign-up and the sign-in page are rate-limited too, so strangers can't use up your account's free KV allowance. The plain passphrase stays on your computer in `passphrase.txt` so you can read it when adding the connector.
+- **Bridge secret:** 256-bit, sent only in the WebSocket header, compared in constant time, never put in the environment `claude` runs with. `config.json` and `passphrase.txt` are readable only by your user (mode 0600). Anything that runs as you can still read them, Claude Code sessions included, so a session you don't trust could take them. If that happens, revoke access (below).
 - **Limits:** one start every 5 seconds, at most 8 running sessions started from the phone, and `stop_session` only stops those.
 - **What leaves your computer:** the computer's name, the full paths of your configured folders (which include your username), folder names, git branches, session titles, and the first 140 characters of each conversation's first message (turn that off with `"showFirstPrompt": false`). Your Claude account email is filtered out of `status`.
 
@@ -112,7 +121,21 @@ With several `roots`, folder names are prefixed with the root's name (`work/api`
 | "Claude Code doesn't trust …" | Run `claude` once in that folder from a terminal and accept |
 | Session doesn't show in the app | Turn on Remote Control for all sessions in `/config` |
 | New tools don't show in Claude | Disconnect and reconnect the connector |
-| Sign-in says too many tries | Wait 15 minutes |
+| Sign-in says too many tries | Wait 15 minutes (it counts every try from your network) |
+
+## Revoke access
+
+Changing the passphrase doesn't sign out a connector that's already added. To cut off every client at once:
+
+```sh
+cd worker
+npx wrangler kv key list --binding OAUTH_KV --remote -c wrangler.local.jsonc > keys.json
+npx wrangler kv bulk delete keys.json --binding OAUTH_KV --remote -c wrangler.local.jsonc
+rm keys.json ~/.config/claude-launcher/passphrase.txt
+cd .. && node scripts/setup.mjs   # makes and installs a new passphrase
+```
+
+To replace the bridge secret too, delete `bridgeSecret` from `config.json` before running setup. Then add the connector in Claude again.
 
 ## Uninstall
 
@@ -122,7 +145,7 @@ cd worker && npx wrangler delete -c wrangler.local.jsonc
 rm -rf ~/.config/claude-launcher
 ```
 
-Then remove the connector in claude.ai.
+Then remove the connector in claude.ai. The Worker's KV namespace (`<name>-oauth`) stays behind; delete it in the Cloudflare dashboard or with `npx wrangler kv namespace delete`.
 
 ## Development
 
