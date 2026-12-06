@@ -1,8 +1,8 @@
 # claude-launcher
 
-**Start Claude Code on your computer from the Claude app on your phone.**
+**Start and reopen Claude Code sessions on your computer from the Claude app on your phone, with the Desktop app closed and no shell access from the chat.**
 
-Ask Claude: *"start a Claude Code session in my-app"*. A few seconds later a fresh session is running on your computer and waiting for you under **Code** in the Claude app. Pick up yesterday's conversation the same way: *"what was I doing in my-app? resume the login fix one."*
+Ask Claude: *"start a Claude Code session in my-app"*. A few seconds later a fresh session is running on your computer and waiting for you under **Code** in the Claude app. Pick up a recent conversation the same way: *"what was I doing in my-app? resume the login fix one."*
 
 No tunnel, no domain, no open ports, no VPN. Your computer makes one outgoing connection to a tiny Cloudflare Worker that runs free on your own account.
 
@@ -10,17 +10,26 @@ No tunnel, no domain, no open ports, no VPN. Your computer makes one outgoing co
 
 > Not affiliated with or endorsed by Anthropic. It drives the official `claude` CLI and its documented Remote Control feature.
 
-## Why
+## Do you need it?
 
-[Remote Control](https://code.claude.com/docs/en/remote-control) lets you use a Claude Code session on your computer from your phone, but only a session that is **already running**. If you're away from your desk with no terminal open, there's nothing to connect to.
+Maybe not. Anthropic's own tools already cover a lot of this, so check them first:
 
-claude-launcher fills that gap. It's a custom connector for Claude with seven tools:
+- **Claude Desktop app:** in **Settings → Code**, turn on **Let your phone and claude.ai start sessions here** and add your folders. From the phone you can then start a session on your computer, and that session can find an old conversation and reopen it for you (it runs `claude --bg --resume`). This works only while the Desktop app is open.
+- **Terminal:** `claude remote-control` in a folder lets the phone start sessions in that folder until you stop it. See [Remote Control](https://code.claude.com/docs/en/remote-control).
+
+claude-launcher is for when you want:
+
+- **The Desktop app closed.** A small background service does the work.
+- **No shell access from the phone.** The chat can do seven fixed things inside folders you chose. It can't run commands on your computer. The Desktop route gives the phone session a full shell.
+- **To just ask.** Plain words in any Claude chat, without knowing which commands to run.
+
+It's a custom connector for Claude with seven tools:
 
 | Tool | What it does |
 |---|---|
 | `status` | Is the computer online? Is Claude Code signed in, and when does that sign-in end? |
 | `list_folders` | Your project folders, most recently used first, with git branch and whether Claude Code trusts them |
-| `recent_sessions` | Past conversations: title, folder, first message, branch, running now or not |
+| `recent_sessions` | Your most recent conversations (up to 25): title, folder, first message, branch, running now or not |
 | `start_session` | Start a new, empty session in a folder |
 | `resume_session` | Reopen a past conversation with its history |
 | `list_sessions` | Background sessions running now |
@@ -112,6 +121,7 @@ With several `roots`, folder names are prefixed with the root's name (`work/api`
 - **macOS privacy settings** can stop a background service from reading `~/Documents`, `~/Desktop` or `~/Downloads`. The service log says `NO FOLDER ACCESS` and names the program to allow under System Settings → Privacy & Security.
 - **Started by launchd, `claude --bg` hangs silently unless `USER`, `LOGNAME` and `SHELL` are set.** The service sets them. This one took a while to find.
 - `recent_sessions` reads Claude Code's saved conversations under `~/.claude/projects`. That format isn't documented, so the reader treats every field as optional.
+- **`recent_sessions` only sees the newest 25 conversations**, with no search by date or topic. If you run a lot of sessions (or automated ones), last week's work may not be in that list. A Claude Code session on the computer can search all of them; give `resume_session` the id it finds.
 
 ## Troubleshooting
 
@@ -161,3 +171,5 @@ Linux: the bridge is plain Node, but only a macOS service installer ships today.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+Built by [Cursive Media](https://cursivemedia.com). We build private connectors like this one for businesses that want Claude to reach their own systems safely.
